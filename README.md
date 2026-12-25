@@ -69,3 +69,21 @@ LOG_FORMAT выбирает dev (консоль Nest), json или tskv (по у
 ### Публикация образов
 
 При push в main workflow .github/workflows/docker-publish.yml собирает backend, frontend и nginx и отправляет их в GHCR с тегами latest и SHA коммита. Для публикации нужны доступные GitHub Actions и право packages:write. При запуске готовых образов через Compose нужны также SQL-файлы из backend/test.
+
+### Интеграционные тесты PostgreSQL
+
+В корне запустите `docker compose up -d database` или используйте локальный PostgreSQL. В `backend/.env` укажите DATABASE_USERNAME, DATABASE_PASSWORD и TEST_PG_PORT (по умолчанию 5432). Пользователю нужны доступ к базе postgres и право CREATEDB.
+
+В папке backend выполните `npm run test:postgres`. Тесты подключаются только к 127.0.0.1, создают отдельную базу со случайным именем, загружают три SQL-файла и удаляют созданную базу после прогона. Проверяются каталог, расписание, одновременное бронирование, несколько билетов в заказе и отмена заказа при конфликте.
+
+### Запуск готовых образов
+
+После публикации образов в GHCR используйте Docker Compose v2.39.4 или совместимую версию. В каталоге с обоими Compose-файлами, .env и backend/test/*.sql выполните:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+Эта конфигурация загружает готовые образы, отключает публикацию порта PostgreSQL и по умолчанию не запускает pgAdmin. При недоступности GHCR используйте локальную сборку из раздела выше.
+
+При создании PR из `review-2` в `main` workflow проверяет тесты с PostgreSQL, сборку контейнеров, каталог и SPA через nginx. Публикация образов выполняется только после успешных проверок при push в `main`.
