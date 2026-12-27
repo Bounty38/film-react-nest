@@ -1,5 +1,8 @@
 # FILM!
 
+Публичная версия: [https://film.bounty.best/](https://film.bounty.best/).
+API: [https://film.bounty.best/api/afisha/films](https://film.bounty.best/api/afisha/films).
+
 ## Установка
 
 ### PostgreSQL
