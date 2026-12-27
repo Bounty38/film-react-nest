@@ -1,0 +1,15 @@
+# Merge with docker-compose.yml to run prebuilt GHCR images.
+services:
+  backend:
+    build: !reset null
+    pull_policy: always
+  frontend:
+    build: !reset null
+    pull_policy: always
+  nginx:
+    build: !reset null
+    pull_policy: always
+  database:
+    ports: !reset []
+  pgadmin:
+    profiles: [admin]

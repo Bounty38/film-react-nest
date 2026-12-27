@@ -1,0 +1,82 @@
+name: Publish Docker images
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - main
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Compose and start PostgreSQL
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+          docker compose up -d --wait database
+      - name: Test backend with PostgreSQL
+        working-directory: backend
+        run: |
+          npm ci
+          npm test -- --runInBand
+          npm run test:e2e -- --runInBand
+          cp ../.env .env
+          npm run test:postgres
+      - name: Build and check the application through nginx
+        run: |
+          docker compose build
+          docker compose up -d --no-build nginx
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 http://localhost/api/afisha/films | jq -e '.total > 0 and (.items | length) == .total'
+          curl -fsS http://localhost/films | grep -qi '<!doctype html'
+      - name: Stop containers
+        if: always()
+        run: docker compose down
+
+  build-and-push:
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service: [backend, frontend, nginx]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare image name
+        run: echo "IMAGE=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/film-react-nest-${{ matrix.service }}" >> "$GITHUB_ENV"
+
+      - name: Build and push ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.service }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}

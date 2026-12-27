@@ -1,17 +1,96 @@
-version: '3.8'
-
 services:
-  pg:
+  database:
     image: postgres:16
     container_name: postgres_container
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: films
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - pg-data:/var/lib/postgresql/data
+      - ./backend/test/prac.init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./backend/test/prac.films.sql:/docker-entrypoint-initdb.d/02-films.sql:ro
+      - ./backend/test/prac.shedules.sql:/docker-entrypoint-initdb.d/03-schedules.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 3s
+      timeout: 3s
+      retries: 30
     ports:
-      - "5432:5432"
+      - '127.0.0.1:5432:5432'
+    networks:
+      - film-net
+
+  backend:
+    build: ./backend
+    image: ghcr.io/bounty38/film-react-nest-backend:latest
+    container_name: backend
+    restart: unless-stopped
+    environment:
+      DATABASE_DRIVER: ${DATABASE_DRIVER}
+      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_USERNAME: ${DATABASE_USERNAME}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      LOG_FORMAT: ${LOG_FORMAT:-tskv}
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - film-net
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api/afisha}
+        VITE_CDN_URL: ${VITE_CDN_URL:-/content/afisha}
+    image: ghcr.io/bounty38/film-react-nest-frontend:latest
+    container_name: frontend
+    restart: on-failure
+    volumes:
+      - frontend-dist:/usr/share/nginx/html
+    networks:
+      - film-net
+
+  nginx:
+    build: ./nginx
+    image: ghcr.io/bounty38/film-react-nest-nginx:latest
+    container_name: nginx
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+      frontend:
+        condition: service_completed_successfully
+    ports:
+      - '80:80'
+    volumes:
+      - frontend-dist:/usr/share/nginx/html:ro
+    networks:
+      - film-net
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:8080:80'
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    networks:
+      - film-net
+
+networks:
+  film-net:
 
 volumes:
   pg-data:
+  pgadmin-data:
+  frontend-dist:
